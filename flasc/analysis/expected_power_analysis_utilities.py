@@ -201,8 +201,15 @@ def _compute_covariance(
     # Generate all pairs of columns (including same column pairs)
     col_pairs = list(product(test_cols, test_cols))
 
-    # Create expressions for all covariances
-    cov_exprs = [pl.cov(pair[0], pair[1]).alias(f"cov_{pair[0]}_{pair[1]}") for pair in col_pairs]
+    # Create expressions for all covariances. Return null when fewer than 2 shared
+    # points exist, since newer polars versions return 0.0 for a single point.
+    cov_exprs = [
+        pl.when((pl.col(t1).is_not_null() & pl.col(t2).is_not_null()).sum() > 1)
+        .then(pl.cov(t1, t2))
+        .otherwise(None)
+        .alias(f"cov_{t1}_{t2}")
+        for t1, t2 in col_pairs
+    ]
 
     # Compute covariances
     df_cov = df_.group_by(bin_cols_with_df_name).agg(cov_exprs)
